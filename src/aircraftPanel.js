@@ -10,8 +10,8 @@ import { categoryText, groupOf } from './categories.js';
 // The panel follows the airframe, not one flight: at each moment it shows the aircraft's
 // flight in progress, or between flights the last one flown (values frozen at its end; before
 // the first, that flight's start). While no flight is in progress altitude, speed and heading
-// show a dash, and the panel loses its colour
-// (.ap-idle; the fade is a CSS transition) and regains it when the aircraft flies again. The
+// show a dash, and the panel dims (.ap-idle: half saturation, 70% opacity; the fade is a CSS
+// transition) until the aircraft flies again. The
 // colour is the aircraft's category colour (CONFIG.categoryColors, as on its trail), or the
 // accent colour when the scene isn't coloured by category.
 // onTrack(i) reports the track shown, so the selection ring can move to it.

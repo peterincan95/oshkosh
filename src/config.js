@@ -5,8 +5,8 @@ export const CONFIG = {
   dataPath: `${import.meta.env.BASE_URL}data/`,   // works from any host folder
 
   // Scene
-  backgroundCenter: '#232527', // radial gradient from the bottom middle of the screen…
-  backgroundEdge: '#161a1e',   // …to the far corners; colours as they appear on screen
+  backgroundCenter: '#141f29', // radial gradient from the bottom middle of the screen…
+  backgroundEdge: '#151c23',   // …to the far corners; colours as they appear on screen
   fogColor: '#161a1e',         // what the distant ground fades into, as it appears on screen
   fogAmount: 0.17,             // fog density × zoom distance, so haze looks the same at every zoom
   exposure: 1.4,
@@ -101,6 +101,7 @@ export const CONFIG = {
 
   // Hover and selection
   hoverRadius: 16,             // px — how close the pointer has to be to an aircraft
+  tapRadius: 32,               // px — the same for a tap on a touch screen
   hoverRingSize: 26,           // px — ring diameter
   hoverRingWidth: 2,           // px — ring line width
   selectRingColor: '#ffffff',  // ring that stays on the clicked aircraft

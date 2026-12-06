@@ -43,7 +43,11 @@ npm run dev
   type, category (engines and jet / propeller / helicopter), owner / operator, and altitude, ground speed and heading from the track at the
   playback time; it follows the airframe across flights and turns grey between them);
   `src/aircraftPicker.js` and `src/aircraftPanel.js`, after the
-  firefighting aircraft list. The airplane button flies to `eventViewTarget`.
+  firefighting aircraft list. A tap on a touch screen picks the aircraft nearest the tap,
+  within `tapRadius`. The airport button flies to `eventViewTarget`.
+- The search box above the panel (`src/search.js`) finds aircraft by tail number or type and
+  opens one, flying to it if it's in the air. While an aircraft is open, its flights are
+  marked on the timeline in its category colour; the timeline also shades the nights.
 - An info window (`src/info.js`) opens on load; playback starts when it is first closed.
 - Trails and head points are coloured by aircraft category (`src/categories.js`: single- and
   multi-engine propeller, turboprop, jet, helicopter, other; `CONFIG.categoryColors`), with a

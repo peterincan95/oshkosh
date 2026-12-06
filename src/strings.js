@@ -14,10 +14,10 @@ export const COPY = {
   zoomToEventLabel: 'Zoom to Wittman Regional Airport',
   closeLabel: 'Close',
   legendLabel: 'Legend',
-  // Tail-number search
-  searchLabel: 'Search aircraft by tail number',
-  searchPlaceholder: 'Search tail number',
-  searchNoResults: 'No aircraft with that tail number',
+  // Aircraft search
+  searchLabel: 'Search aircraft by tail number or type',
+  searchPlaceholder: 'Search tail number or type',
+  searchNoResults: 'No matching aircraft',
   // Legend of the aircraft category colours
   legendTitle: 'Aircraft category',
   categoryGroups: {
@@ -56,7 +56,7 @@ export const COPY = {
     'Press play or drag the timeline to move through the days; − and + change the playback speed.',
     'Point at an aircraft to highlight it, and click it to see its tail number, type, owner, altitude, speed and heading.',
     'Aircraft are coloured by category; the legend button shows or hides what the colours mean.',
-    'Press the airplane button to zoom in to Wittman Regional Airport.',
+    'Press the airport button to zoom in to Wittman Regional Airport.',
   ],
   infoClose: 'Start exploring',
 };
