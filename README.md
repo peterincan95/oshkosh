@@ -55,6 +55,14 @@ npm run dev
   the line is draped on the terrain and stays sharp at any zoom.
 - `public/data/` is written by the scripts below.
 
+## Deploying
+
+Every push to `main` builds the site and deploys it to GitHub Pages
+(`.github/workflows/deploy-pages.yml`), at https://peterincan95.github.io/oshkosh/.
+Work goes into `dev`; a release is a `dev` → `main` PR. The workflow drops the
+linked `carto-dev-editor` from `package.json` before installing, since only the
+dev server uses it.
+
 ## Data
 
 ADS-B traces from adsb.lol (`adsblol/globe_history_2026` GitHub releases, `prod`
