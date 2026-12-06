@@ -1,7 +1,7 @@
 # Source data stays local: ADS-B extracts (GBs), DEM tiles and OSM water. See the README to
 # rebuild public/data.
-data/
-OshkoshGIS/
+/data/
+/OshkoshGIS/
 
 node_modules/
 dist/
