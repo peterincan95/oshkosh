@@ -1,12 +1,13 @@
 import { COPY } from './strings.js';
 
-// Tail-number search (top left): a combobox listing the aircraft whose tail number matches
-// what's typed, ignoring case, spaces and dashes. Matches at the start of the tail come first,
-// then matches anywhere in it, each shortest first. Arrow keys move through the list, Enter
+// Aircraft search (top left): a combobox listing the aircraft whose tail number or type
+// matches what's typed, ignoring case, spaces and punctuation. Tail numbers that start with it
+// come first, then tails that contain it (each shortest first), then aircraft whose type
+// contains it (by tail). One aircraft is picked at a time. Arrow keys move through the list, Enter
 // or a click picks, Escape clears. onPick(a) gets the index into meta.aircraft.
 
 const ICON_SEARCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3.5a6.5 6.5 0 0 1 5.2 10.4l4.9 4.9-1.4 1.4-4.9-4.9A6.5 6.5 0 1 1 10 3.5zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg>';
-const MAX_RESULTS = 8;
+const MAX_RESULTS = 50;              // the list scrolls; a type search can match thousands
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const norm = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -21,9 +22,9 @@ export function createSearch(root, { aircraft, hasFlights, onPick }) {
   const input = root.querySelector('.search-input');
   const list = root.querySelector('.search-list');
 
-  // Searchable aircraft: [index, normalised tail]
+  // Searchable aircraft: [index, normalised tail, normalised type]
   const index = [];
-  aircraft.forEach((a, i) => { if (a?.[0] && hasFlights(i)) index.push([i, norm(a[0])]); });
+  aircraft.forEach((a, i) => { if (a?.[0] && hasFlights(i)) index.push([i, norm(a[0]), norm(a[1] ?? '')]); });
 
   let results = [];
   let active = -1;
@@ -38,12 +39,16 @@ export function createSearch(root, { aircraft, hasFlights, onPick }) {
     if (!key) return [];
     const starts = [];
     const within = [];
-    for (const [i, tail] of index) {
+    const byType = [];
+    for (const [i, tail, type] of index) {
       const at = tail.indexOf(key);
-      if (at === 0) starts.push(i); else if (at > 0) within.push(i);
+      if (at === 0) starts.push(i);
+      else if (at > 0) within.push(i);
+      else if (type.includes(key)) byType.push(i);
     }
-    const order = (a, b) => aircraft[a][0].length - aircraft[b][0].length || aircraft[a][0].localeCompare(aircraft[b][0]);
-    return [...starts.sort(order), ...within.sort(order)].slice(0, MAX_RESULTS);
+    const byTail = (a, b) => aircraft[a][0].localeCompare(aircraft[b][0]);
+    const order = (a, b) => aircraft[a][0].length - aircraft[b][0].length || byTail(a, b);
+    return [...starts.sort(order), ...within.sort(order), ...byType.sort(byTail)].slice(0, MAX_RESULTS);
   }
 
   function render() {

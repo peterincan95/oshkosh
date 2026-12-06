@@ -126,7 +126,7 @@ html, body {
 .info-btn:hover, .legend-btn:hover { filter: brightness(1.25); }
 .event-btn:active, .info-btn:active, .legend-btn:active { transform: scale(0.96); }
 .event-btn:focus-visible, .info-btn:focus-visible, .legend-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.event-btn svg { width: 30px; height: 30px; fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+.event-btn svg { width: 26px; height: 26px;   /* Pinhead icons fill their box */ fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
 .info-btn svg, .legend-btn svg { width: 26px; height: 26px; fill: currentColor; }
 
 /* ---------- Category legend (under the buttons) ---------- */
@@ -195,8 +195,9 @@ html, body {
 
 /* ---------- Aircraft panel (an open row of the firefighting aircraft list) ---------- */
 /* --ap-accent is the aircraft's category colour (--ap-cat, set by aircraftPanel.js; else the
-   accent) while it is flying and grey between flights (.ap-idle); registered as a colour so it
-   can fade from one to the other */
+   accent) while it is flying. Between flights (.ap-idle) it's that colour at half its
+   saturation, and the panel is at 70% opacity (not grey, which would read as the "other"
+   category). Registered as a colour so it can fade from one to the other */
 @property --ap-accent {
   syntax: '<color>';
   inherits: true;
@@ -212,9 +213,12 @@ html, body {
   overflow: hidden;
   z-index: 5;
   background: color-mix(in srgb, var(--ap-accent) 16%, rgba(10, 14, 20, 0.35));
-  transition: --ap-accent 0.4s ease;
+  transition: --ap-accent 0.4s ease, opacity 0.4s ease;
 }
-#aircraft-panel.ap-idle { --ap-accent: #8a8a8a; }
+#aircraft-panel.ap-idle {
+  --ap-accent: hsl(from var(--ap-cat, var(--accent)) h calc(s * 0.5) l);
+  opacity: 0.7;
+}
 @media (prefers-reduced-motion: reduce) { #aircraft-panel { transition: none; } }
 #aircraft-panel[hidden] { display: none; }
 #aircraft-panel.ap-enter { animation: info-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }

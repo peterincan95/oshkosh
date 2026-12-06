@@ -3,16 +3,21 @@ import { CONFIG } from './config.js';
 
 // Pointing at aircraft in the scene (from aerial-firefighting). Each frame the aircraft in the
 // air are projected to the screen and the one nearest the pointer (within hoverRadius px) gets
-// a white ring. A click on it calls onSelect(trackIndex). Picking runs every frame, not only
-// on pointer moves, because the aircraft move under a still pointer. The selected aircraft
-// keeps a second ring (selectRing) for as long as its head is shown.
+// a white ring. Picking runs every frame, not only on pointer moves, because the aircraft move
+// under a still pointer. The selected aircraft keeps a second ring (selectRing) for as long as
+// its head is shown.
+// A press released without dragging selects (onSelect(trackIndex)) the aircraft nearest where
+// it was released. That's worked out at release, not taken from the hover, because a touch
+// has no hover: a tap's position is only known once the finger is down. Touches reach further
+// (CONFIG.tapRadius), as a fingertip is less precise than a mouse.
 
 const DRAG_PX = 5;                   // a press that moves further than this is a drag, not a click
 
 export function createAircraftPicker(canvas, ring, selectRing, { camera, heads, tracks, onSelect }) {
   const v = new THREE.Vector3();
   const pointer = { x: 0, y: 0, inside: false };
-  let press = null;                  // { x, y, moved } while a button is down
+  let press = null;                  // { x, y, id, moved } while a button or finger is down
+  let time = 0;                      // playback time of the last update
   let hovered = null;                // index into tracks
   let selected = null;
   let shown = false;
@@ -38,14 +43,22 @@ export function createAircraftPicker(canvas, ring, selectRing, { camera, heads, 
   });
   canvas.addEventListener('pointerleave', () => { pointer.inside = false; });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button === 0) press = { ...local(e), moved: false };
+    if (press) { press.moved = true; return; }    // a second finger: a pinch or twist, not a tap
+    if (e.button === 0) press = { ...local(e), id: e.pointerId, moved: false };
   }, { capture: true });
-  window.addEventListener('pointerup', () => { setTimeout(() => { press = null; }, 0); });
-
-  canvas.addEventListener('click', (e) => {
-    if (e.button !== 0 || press?.moved || hovered === null) return;
-    onSelect?.(hovered);
+  // On window, so a release over the canvas is seen even if the camera captured the pointer
+  window.addEventListener('pointerup', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const tap = !press.moved && e.target === canvas;
+    if (tap) {
+      const p = local(e);
+      const i = nearest(p.x, p.y, e.pointerType === 'mouse' ? CONFIG.hoverRadius : CONFIG.tapRadius);
+      if (i !== null) onSelect?.(i);
+    }
+    if (e.pointerType !== 'mouse') pointer.inside = false;   // no hover ring left behind a tap
+    press = null;
   });
+  window.addEventListener('pointercancel', (e) => { if (press && e.pointerId === press.id) press = null; });
 
   function show(on) {
     if (on === shown) return;
@@ -67,7 +80,25 @@ export function createAircraftPicker(canvas, ring, selectRing, { camera, heads, 
   }
 
   const s = { x: 0, y: 0 };
+  const best = { i: null, x: 0, y: 0 };
+  // The flying aircraft nearest screen point (x, y), within reach px, or null; also leaves
+  // its screen position in best
+  function nearest(x, y, reach) {
+    let d2Best = reach * reach;
+    best.i = null;
+    const [from, to] = heads.range;
+    for (let i = from; i < to; i++) {
+      const tr = tracks[i];
+      // Only aircraft still flying their track, not heads lingering after the last fix
+      if (time < tr.tStart || time > tr.tEnd || !screenOf(i, s)) continue;
+      const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
+      if (d2 < d2Best) { d2Best = d2; best.i = i; best.x = s.x; best.y = s.y; }
+    }
+    return best.i;
+  }
+
   function update(t) {
+    time = t;
     // Selected aircraft: its ring follows the head and goes when the head fades out
     const sel = selected !== null && screenOf(selected, s);
     if (sel) selectRing.style.transform = `translate(${s.x}px, ${s.y}px)`;
@@ -75,20 +106,8 @@ export function createAircraftPicker(canvas, ring, selectRing, { camera, heads, 
 
     // No hover while dragging the map
     if (!pointer.inside || (press && press.moved)) { hovered = null; show(false); return; }
-    const reach = CONFIG.hoverRadius;
-    let best = reach * reach;
-    let bx = 0;
-    let by = 0;
-    hovered = null;
-    const [from, to] = heads.range;
-    for (let i = from; i < to; i++) {
-      const tr = tracks[i];
-      // Only aircraft still flying their track, not heads lingering after the last fix
-      if (t < tr.tStart || t > tr.tEnd || !screenOf(i, s)) continue;
-      const d2 = (s.x - pointer.x) ** 2 + (s.y - pointer.y) ** 2;
-      if (d2 < best) { best = d2; hovered = i; bx = s.x; by = s.y; }
-    }
-    if (hovered !== null) ring.style.transform = `translate(${bx}px, ${by}px)`;
+    hovered = nearest(pointer.x, pointer.y, CONFIG.hoverRadius);
+    if (hovered !== null) ring.style.transform = `translate(${best.x}px, ${best.y}px)`;
     show(hovered !== null);
   }
 
