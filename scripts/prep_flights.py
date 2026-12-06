@@ -49,7 +49,7 @@ SRC = ROOT / "data" / "oshkosh_2026_airshow.parquet"
 TYPES = ROOT / "data" / "icao_aircraft_types2.js"   # gzipped JSON {type: [name, class, wtc]}
 OUT = ROOT / "public" / "data"
 
-START = datetime(2026, 7, 17, 10, tzinfo=timezone.utc)    # 05:00 CDT 17 Jul
+START = datetime(2026, 7, 17, 11, 30, tzinfo=timezone.utc)  # 06:30 CDT 17 Jul
 END = datetime(2026, 7, 28, 5, tzinfo=timezone.utc)       # 24:00 CDT 27 Jul
 KOSH_LAT, KOSH_LON = 43.9844, -88.5570
 FIELD_ELEV_FT = 808                  # KOSH; world y = 0 at this height

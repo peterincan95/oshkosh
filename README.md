@@ -6,7 +6,7 @@ as a 3D playback in the style of `../aerial-firefighting`.
 ## App
 
 A 3D playback of the airshow flights as glowing trails over terrain with Sentinel-2 imagery
-and water, with a timeline from 05:00 17 Jul to 24:00 27 Jul (Central). Vite + three.js, no
+and water, with a timeline from 06:30 17 Jul to 24:00 27 Jul (Central). Vite + three.js, no
 framework, adapted from `../aerial-firefighting` (trails, heads, terrain, camera rig, timeline,
 background); no aircraft list or colour-by yet.
 
@@ -74,7 +74,7 @@ archives), filtered to:
 - Everything else is kept (ground points, stale points, every source type).
 
 The app then uses only flights that touch KOSH or the seaplane base (Appleton and Fond du Lac
-flights only if they also fly to or from Oshkosh), from 05:00 CDT 17 Jul on.
+flights only if they also fly to or from Oshkosh), from 06:30 CDT 17 Jul on.
 
 Steps (from this folder, Python venv in `.venv` with DuckDB):
 
