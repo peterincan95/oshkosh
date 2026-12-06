@@ -257,10 +257,11 @@ html, body {
 .ap-details p[hidden] { display: none; }
 .ap-details span { color: rgba(230, 236, 240, 0.8); }
 .ap-details b { font-weight: 700; font-variant-numeric: tabular-nums; }
-/* Always one line, whatever the number of digits */
+/* Three fixed columns: the labels stay put whatever the values, each with room for its
+   longest value ("38,888ft", "588kt", "288°") */
 .ap-stats {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 10px;
   margin-top: 8px;
   font-size: 13px;
@@ -539,6 +540,6 @@ html, body {
 @media (max-width: 560px) {
   #timeline { gap: 6px; padding: 0 6px; }
   #aircraft-panel, .search { width: 240px; }
-  .ap-stats { flex-direction: column; }      /* too narrow for one line: always one per line */
+  .ap-stats { grid-template-columns: 1fr; }   /* too narrow for one line: one per line */
 }
 
