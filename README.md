@@ -39,7 +39,29 @@ npm run dev
   elevation, and the sun light comes from the sun's azimuth.
 - Interface accent colours are in `CONFIG` (`accentColor`, `playheadColor`, `focusColor`) and
   reach the CSS as custom properties.
+- Pointing at an aircraft rings it and clicking opens its details (top left: tail number,
+  type, category (engines and jet / propeller / helicopter), owner / operator, and altitude, ground speed and heading from the track at the
+  playback time; it follows the airframe across flights and turns grey between them);
+  `src/aircraftPicker.js` and `src/aircraftPanel.js`, after the
+  firefighting aircraft list. The airplane button flies to `eventViewTarget`.
+- An info window (`src/info.js`) opens on load; playback starts when it is first closed.
+- Trails and head points are coloured by aircraft category (`src/categories.js`: single- and
+  multi-engine propeller, turboprop, jet, helicopter, other; `CONFIG.categoryColors`), with a
+  legend (`src/legend.js`) that the legend button beside the info button opens and closes.
+- Wittman has an airport marker (`src/airports.js`) and label; city labels come in two tiers
+  (`src/labels.js`), both from aerial-firefighting. Labels are drawn after post-processing.
+- The Wittman airport footprint is outlined on the ground and its imagery shown stronger and
+  brighter (`footprint*` settings): a signed-distance texture read in the terrain shader, so
+  the line is draped on the terrain and stays sharp at any zoom.
 - `public/data/` is written by the scripts below.
+
+## Deploying
+
+Every push to `main` builds the site and deploys it to GitHub Pages
+(`.github/workflows/deploy-pages.yml`), at https://peterincan95.github.io/oshkosh/.
+Work goes into `dev`; a release is a `dev` → `main` PR. The workflow drops the
+linked `carto-dev-editor` from `package.json` before installing, since only the
+dev server uses it.
 
 ## Data
 
@@ -72,6 +94,8 @@ PY="C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/python.exe"
 "$PY" scripts/prep_terrain.py
 "$PY" scripts/prep_water.py
 "$PY" scripts/prep_imagery.py                       # downloads Sentinel-2 scenes, cached
+"$PY" scripts/prep_places.py                        # downloads Census places on the first run
+"$PY" scripts/prep_footprint.py
 .venv/Scripts/python -I scripts/prep_flights.py     # needs numpy, pyproj in .venv
 ```
 
@@ -99,12 +123,23 @@ PY="C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/python.exe"
   (Microsoft Planetary Computer) on each level's map grid: up to 12–16 scenes per MGRS tile,
   clouds masked per pixel, combined with a low (30th) percentile so haze the cloud mask misses
   doesn't win. Scenes are cached in `scripts/.cache/imagery`.
+- `prep_places.py` writes `places.json` (city label candidates from the Census 2020
+  incorporated places in Wisconsin, via TIGERweb, saved as `data/incorporated_places.json`:
+  the 10 most populous inside the edge fade, and the 16 most populous within 45 km of KOSH)
+  and `airports.json` (the Wittman marker).
+- `prep_footprint.py` writes `footprint.png`, a signed-distance field (5 m cells, ±120 m) of
+  the Wittman Regional Airport polygon from `data/AirportFootprint` (OpenStreetMap transport
+  areas), and adds its box to `terrain.json` / `meta.json`.
 - `prep_flights.py` writes `public/data/flights.bin` (float32 `[x, y, z, t]` per point,
   one track per flight, tracks sorted by start time) and `meta.json` (which also carries
   `terrain.json`). Barometric altitude is corrected hourly by the median reported altitude of
   arriving aircraft at touchdown; heights are smoothed, kept at least 3 m above the terrain
   mesh (ground points sit on it), and tracks simplified (time-aware Douglas-Peucker, 6 m) to
   about half the points. Stale positions and single-point spikes are dropped.
+  `meta.json` also has an `aircraft` table (`[tail, type, owner, class]`, registry text
+  title-cased) that each track's `a` indexes. `class` is the ICAO type description (e.g. `L2J`:
+  landplane, two engines, jet) from `data/icao_aircraft_types2.js`, the type table of
+  [tar1090-db](https://github.com/wiedehopf/tar1090-db) (gzipped JSON, `db/` folder).
 
 ### Columns
 

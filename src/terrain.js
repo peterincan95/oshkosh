@@ -231,10 +231,50 @@ const imageryShader = /* glsl */ `
     vec3 s = clamp(toSrgb(colorLinear), 0.0, 1.0);
     return toLinear(mix(b, blendFn(b, s, mode), opacity));
   }
-  vec3 blendImagery(vec3 baseLinear, vec3 imgLinear) {
+  vec3 blendImageryWith(vec3 baseLinear, vec3 imgLinear, float strength, float brightness, float saturation) {
     vec3 s = toSrgb(imgLinear);
-    s = mix(vec3(lum(s)), s, uImagerySaturation) * uImageryBrightness;
-    return blendLayer(baseLinear, toLinear(clamp(s, 0.0, 1.0)), uImageryMode, uImageryStrength);
+    s = mix(vec3(lum(s)), s, saturation) * brightness;
+    return blendLayer(baseLinear, toLinear(clamp(s, 0.0, 1.0)), uImageryMode, clamp(strength, 0.0, 1.0));
+  }
+  vec3 blendImagery(vec3 baseLinear, vec3 imgLinear) {
+    return blendImageryWith(baseLinear, imgLinear, uImageryStrength, uImageryBrightness, uImagerySaturation);
+  }
+`;
+
+// Airport footprint (footprint.png from prep_footprint.py): a signed distance field, metres to
+// the polygon edge (negative inside), over a world-space box. Inside, the imagery uses its own
+// strength / brightness / saturation; along the edge an outline of constant screen width is
+// painted into the ground colour (plus a little glow so it reads at night). Distances are
+// exact between texels, so the line stays sharp close up; zoomed far out, where the line would
+// be wider than the field's range, it fades away.
+const footprintUniforms = {
+  uFootprint: { value: null },
+  uFootprintBox: { value: new THREE.Vector4(0, 0, 1, 1) },   // xMin, zMin, width, depth
+  uFootprintRange: { value: 1 },
+  uFootprintStrength: { value: 1 },
+  uFootprintBrightness: { value: 1 },
+  uFootprintSaturation: { value: 1 },
+  uOutlineColor: { value: new THREE.Color() },
+  uOutlineWidth: { value: 2 },
+  uOutlineOpacity: { value: 1 },
+  uOutlineGlow: { value: 0 },
+};
+
+const footprintShader = /* glsl */ `
+  uniform sampler2D uFootprint;
+  uniform vec4 uFootprintBox;
+  uniform float uFootprintRange;
+  uniform float uFootprintStrength;
+  uniform float uFootprintBrightness;
+  uniform float uFootprintSaturation;
+  uniform vec3 uOutlineColor;
+  uniform float uOutlineWidth;
+  uniform float uOutlineOpacity;
+  uniform float uOutlineGlow;
+  float footprintDist(vec2 xz) {
+    vec2 uv = (xz - uFootprintBox.xy) / uFootprintBox.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return uFootprintRange;
+    return (texture2D(uFootprint, uv).r * 255.0 - 128.0) / 127.0 * uFootprintRange;
   }
 `;
 
@@ -258,7 +298,7 @@ const waterShader = /* glsl */ `
   uniform vec3 uSkyReflect;
 `;
 
-function buildMaterial(lv) {
+function buildMaterial(lv, footprint) {
   // Object-space normal map: lighting comes entirely from the baked normals, so the mesh
   // needs no normal attribute of its own
   const mat = new THREE.MeshStandardMaterial({
@@ -274,39 +314,63 @@ function buildMaterial(lv) {
   const imagery = !!lv.imagery;
   const water = !!lv.water;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, imageryUniforms, waterUniforms, edgeFadeUniforms,
+    Object.assign(shader.uniforms, imageryUniforms, waterUniforms, edgeFadeUniforms, footprintUniforms,
       { uImagery: { value: lv.imagery }, uWater: { value: lv.water } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vWorldXZ;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vWorldXZ;\n${imageryShader}\n${waterShader}\n${edgeFadeShader}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vWorldXZ;\n${imageryShader}\n${waterShader}\n${edgeFadeShader}\n${footprintShader}`)
       // vAoMapUv is the terrain uv (the AO / water maps cover the level exactly like the imagery)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 img = ${imagery ? 'texture2D(uImagery, vAoMapUv).rgb' : 'diffuseColor.rgb'};
         float water = ${water ? 'texture2D(uWater, vAoMapUv).r' : '0.0'};
         vec3 land = ${imagery ? 'blendImagery(diffuseColor.rgb, img)' : 'diffuseColor.rgb'};
+        float outline = 0.0;
+        ${footprint ? `
+        float fpDist = footprintDist(vWorldXZ);
+        float mpp = max(length(fwidth(vWorldXZ)) * 0.7071, 1e-3);    // metres per pixel here
+        float fpInside = 1.0 - smoothstep(-mpp, mpp, fpDist);
+        ${imagery ? `land = mix(land, blendImageryWith(diffuseColor.rgb, img, uFootprintStrength,
+          uFootprintBrightness, uFootprintSaturation), fpInside);` : ''}
+        float halfW = 0.5 * uOutlineWidth * mpp;
+        outline = (1.0 - smoothstep(halfW - 0.5 * mpp, halfW + 0.5 * mpp, abs(fpDist))) * uOutlineOpacity;
+        outline *= 1.0 - smoothstep(0.25, 0.5, halfW / uFootprintRange);` : ''}
         vec3 sea = blendLayer(uWaterColor, img, 0, uWaterImagery);
         diffuseColor.rgb = mix(land, sea, water);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uOutlineColor, outline);
         diffuseColor.a *= edgeFade(vWorldXZ);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Fresnel sky sheen on the water (Schlick, F0 of water ≈ 0.02)
         float nDotV = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - nDotV, 5.0);
-        totalEmissiveRadiance += uSkyReflect * fresnel * uWaterSheen * water;`)
+        totalEmissiveRadiance += uSkyReflect * fresnel * uWaterSheen * water;
+        totalEmissiveRadiance += uOutlineColor * outline * uOutlineGlow;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, uWaterRoughness, water);`);
   };
-  mat.customProgramCacheKey = () => `terrain-${imagery}-${water}`;
+  mat.customProgramCacheKey = () => `terrain-${imagery}-${water}-${footprint}`;
   return mat;
 }
 
 export async function createTerrain(terrainMeta) {
-  const [wide, narrow] = await Promise.all([loadLevel(terrainMeta.wide), loadLevel(terrainMeta.narrow)]);
+  const fp = terrainMeta.footprint;
+  const [wide, narrow, footprintTex] = await Promise.all([
+    loadLevel(terrainMeta.wide), loadLevel(terrainMeta.narrow),
+    fp ? new THREE.TextureLoader().loadAsync(CONFIG.dataPath + fp.file) : null,
+  ]);
+  if (footprintTex) {
+    footprintTex.colorSpace = THREE.NoColorSpace;
+    footprintTex.anisotropy = 8;
+    footprintUniforms.uFootprint.value = footprintTex;
+    footprintUniforms.uFootprintBox.value.set(fp.xMin, fp.zMin, fp.xMax - fp.xMin, fp.zMax - fp.zMin);
+    footprintUniforms.uFootprintRange.value = fp.range;
+  }
 
   const group = new THREE.Group();
-  const materials = [buildMaterial(wide), buildMaterial(narrow)];
+  // The footprint lies inside the narrow level (the wide level has a hole there)
+  const materials = [buildMaterial(wide, false), buildMaterial(narrow, !!footprintTex)];
   const tiles = [
     ...buildTiles(wide, narrow, materials[0], CONFIG.terrainTiles.wide),
     ...buildTiles(narrow, null, materials[1], CONFIG.terrainTiles.narrow),
@@ -411,6 +475,16 @@ export async function createTerrain(terrainMeta) {
       imageryUniforms.uImageryMode.value = Math.max(0, BLEND_MODES.indexOf(CONFIG.imageryBlendMode));
       imageryUniforms.uImageryBrightness.value = CONFIG.imageryBrightness;
       imageryUniforms.uImagerySaturation.value = CONFIG.imagerySaturation;
+    },
+    refreshFootprint() {
+      const u = footprintUniforms;
+      u.uFootprintStrength.value = CONFIG.footprintImageryStrength;
+      u.uFootprintBrightness.value = CONFIG.footprintImageryBrightness;
+      u.uFootprintSaturation.value = CONFIG.footprintImagerySaturation;
+      u.uOutlineColor.value.set(CONFIG.footprintOutlineColor);
+      u.uOutlineWidth.value = CONFIG.footprintOutlineWidth;
+      u.uOutlineOpacity.value = CONFIG.footprintOutlineOpacity;
+      u.uOutlineGlow.value = CONFIG.footprintOutlineGlow;
     },
     extent: { xMin: wide.xMin, xMax: wide.xMax, zMin: wide.zMin, zMax: wide.zMax },
     narrowExtent: { xMin: narrow.xMin, xMax: narrow.xMax, zMin: narrow.zMin, zMax: narrow.zMax },

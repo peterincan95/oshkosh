@@ -284,6 +284,11 @@ export function createCameraFx(scene, camera, terrain, traces, tracks) {
     get focus() { return focus; },
     get focusSource() { return focusSource; },
     get dofAmount() { return bokeh.enabled ? dofAmount : 0; },
+    // What the bokeh pass is using, so labels drawn after it can be blurred to match
+    get dof() {
+      if (!bokeh.enabled) return null;
+      return { focus, aperture: bokehMat.uniforms.aperture.value, maxBlur: bokehMat.uniforms.maxblur.value };
+    },
     get motionActive() { return motion.enabled; },
   };
 }

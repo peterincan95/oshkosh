@@ -57,7 +57,7 @@ html, body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Glass panels (timeline) ---------- */
+/* ---------- Glass panels (timeline, buttons, aircraft panel, info window) ---------- */
 .glass {
   background: linear-gradient(180deg, rgba(46, 54, 62, 0.55), rgba(18, 22, 28, 0.6));
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -66,6 +66,194 @@ html, body {
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
 }
+
+/* ---------- Hover and selection rings (positioned by aircraftPicker.js) ---------- */
+.ring {
+  --ring-color: #fff;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.ring::after {
+  content: '';
+  position: absolute;
+  width: var(--ring-size);
+  height: var(--ring-size);
+  left: calc(var(--ring-size) / -2);
+  top: calc(var(--ring-size) / -2);
+  box-sizing: border-box;
+  border: var(--ring-width) solid var(--ring-color);
+  border-radius: 50%;
+}
+#select-ring::after { box-shadow: 0 0 8px var(--ring-color); }
+.ring.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .ring { transition: none; } }
+
+/* ---------- Zoom to the event, info button (top right) ---------- */
+.event-btn, .info-btn, .legend-btn {
+  position: fixed;
+  top: var(--gutter);
+  right: var(--gutter);
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #fff;
+  cursor: pointer;
+  z-index: 6;
+  transition: transform 0.15s, filter 0.15s;
+}
+.event-btn {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 72%, transparent),
+    color-mix(in srgb, var(--accent) 45%, rgba(20, 16, 12, 0.72)));
+  border-color: color-mix(in srgb, var(--accent) 40%, rgba(255, 255, 255, 0.3));
+}
+.info-btn { right: calc(var(--gutter) + 52px + 10px); }   /* left of the event button */
+.legend-btn { right: calc(var(--gutter) + 2 * (52px + 10px)); }   /* left of the info button */
+.legend-btn[hidden] { display: none; }
+.legend-btn.on { background: linear-gradient(180deg, rgba(86, 96, 106, 0.7), rgba(40, 46, 54, 0.72)); }
+.event-btn:hover { filter: brightness(1.2); }
+.info-btn:hover, .legend-btn:hover { filter: brightness(1.25); }
+.event-btn:active, .info-btn:active, .legend-btn:active { transform: scale(0.96); }
+.event-btn:focus-visible, .info-btn:focus-visible, .legend-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.event-btn svg { width: 30px; height: 30px; fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+.info-btn svg, .legend-btn svg { width: 26px; height: 26px; fill: currentColor; }
+
+/* ---------- Category legend (under the buttons) ---------- */
+.legend {
+  position: fixed;
+  top: calc(var(--gutter) + 52px + 12px);
+  right: var(--gutter);
+  width: 220px;
+  padding: 10px 14px 12px;
+  z-index: 5;
+  animation: info-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.legend[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .legend { animation: none; } }
+.lg-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.lg-items { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.35; color: rgba(230, 236, 240, 0.9); }
+.lg-items li { display: flex; align-items: center; gap: 8px; }
+/* A glowing dot, like the head points: light core, coloured halo */
+.lg-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--swatch) 65%, #fff) 0 28%, var(--swatch) 46%, transparent 72%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--swatch) 60%, transparent);
+}
+
+/* ---------- Info window ---------- */
+.info {
+  width: min(520px, calc(100% - 2 * var(--gutter)));
+  max-height: calc(100% - 2 * var(--gutter));
+  padding: 24px 26px 22px;
+  overflow-y: auto;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(40, 47, 54, 0.88), rgba(16, 20, 25, 0.92));
+}
+.info::backdrop { background: rgba(4, 6, 9, 0.45); }
+.info[open] { animation: info-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes info-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .info[open] { animation: none; } }
+.info-title { margin: 0 0 10px; font-size: 24px; font-weight: 700; line-height: 1.2; }
+.info-context { margin: 0 0 16px; font-size: 15px; line-height: 1.55; }
+.info-steps {
+  margin: 0 0 20px;
+  padding-left: 1.2em;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(230, 236, 240, 0.88);
+}
+.info-steps li + li { margin-top: 6px; }
+.info-steps li::marker { color: var(--accent); }
+.info-actions { display: flex; justify-content: flex-end; margin: 0; }
+.info-close {
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.info-close:hover { filter: brightness(1.12); }
+.info-close:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Aircraft panel (an open row of the firefighting aircraft list) ---------- */
+/* --ap-accent is the aircraft's category colour (--ap-cat, set by aircraftPanel.js; else the
+   accent) while it is flying and grey between flights (.ap-idle); registered as a colour so it
+   can fade from one to the other */
+@property --ap-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #888;
+}
+#aircraft-panel {
+  --ap-accent: var(--ap-cat, var(--accent));
+  position: fixed;
+  top: var(--gutter);
+  left: var(--gutter);
+  width: 270px;
+  max-width: calc(100% - 2 * var(--gutter) - 3 * (52px + 10px));   /* clear of the buttons */
+  overflow: hidden;
+  z-index: 5;
+  background: color-mix(in srgb, var(--ap-accent) 16%, rgba(10, 14, 20, 0.35));
+  transition: --ap-accent 0.4s ease;
+}
+#aircraft-panel.ap-idle { --ap-accent: #8a8a8a; }
+@media (prefers-reduced-motion: reduce) { #aircraft-panel { transition: none; } }
+#aircraft-panel[hidden] { display: none; }
+#aircraft-panel.ap-enter { animation: info-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) { #aircraft-panel.ap-enter { animation: none; } }
+.ap-head {
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--ap-accent) 45%, transparent);
+}
+.ap-tail {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.ap-close {
+  flex: none;
+  width: 40px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: #fff;
+  opacity: 0.8;
+  cursor: pointer;
+}
+.ap-close:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+.ap-close:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ap-close svg { width: 18px; height: 18px; fill: currentColor; }
+.ap-details { padding: 10px 14px 12px; font-size: 14px; line-height: 1.5; color: var(--text); }
+.ap-details p { margin: 0; }
+.ap-details p[hidden] { display: none; }
+.ap-details span { color: rgba(230, 236, 240, 0.8); }
+.ap-details b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ap-stats { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 8px; }
 
 /* ---------- Data credit ---------- */
 #credit {
@@ -222,5 +410,6 @@ html, body {
 }
 @media (max-width: 560px) {
   #timeline { gap: 6px; padding: 0 6px; }
+  #aircraft-panel { width: 240px; }
 }
 

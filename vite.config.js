@@ -1,18 +1,22 @@
 import { defineConfig } from 'vite';
-import devEditor from 'carto-dev-editor/vite';
 
-export default defineConfig({
+export default defineConfig(async ({ command }) => ({
   // Relative asset paths so the built site works from any folder on any static host
+  // (GitHub Pages serves it from /oshkosh/)
   base: './',
   build: {
     chunkSizeWarningLimit: 1000, // three.js is one large chunk; that's expected
   },
-  plugins: [
-    // In-app editor on the dev server only (copy, styles, settings); nothing reaches a build
-    devEditor({
-      copy: ['src/strings.js'],
-      css: ['src/style.css'],
-      config: ['src/config.js'],
-    }),
-  ],
-});
+  // In-app editor on the dev server only (copy, styles, settings). It's a local linked
+  // package, so builds (including CI, which doesn't have it) never load it.
+  plugins:
+    command === 'serve'
+      ? [
+          (await import('carto-dev-editor/vite')).default({
+            copy: ['src/strings.js'],
+            css: ['src/style.css'],
+            config: ['src/config.js'],
+          }),
+        ]
+      : [],
+}));

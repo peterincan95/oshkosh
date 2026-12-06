@@ -1,20 +1,26 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { edgeFadeUniforms, edgeFadeShader } from './edgeFade.js';
+import { groupOf } from './categories.js';
 
 // One glowing point per flight track at the aircraft's interpolated position for the current
 // time (from the aerial-firefighting app, one colour). Tracks are sorted by start time, so only
 // the ones that can be in the air are visited each frame. Heads fade out toward the edge of
-// the scene (edgeFade.js).
+// the scene (edgeFade.js). With CONFIG.colorByCategory each head takes its aircraft
+// category's colour (categories.js, CONFIG.categoryColors): the halo in that colour and the
+// core a lighter tint of it; otherwise the core is headColor and the halo trailColor.
 
 const vertexShader = /* glsl */ `
   attribute float aAlpha;
+  attribute vec3 aColor;
   uniform float uSize;
   uniform float uPixelRatio;
   uniform float uAttenDistance;
   varying float vAlpha;
+  varying vec3 vColor;
   ${edgeFadeShader}
   void main() {
+    vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
     // Gentle size attenuation, clamped so far heads stay visible and near ones don't balloon
@@ -28,7 +34,10 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uHeadColor;
   uniform vec3 uColor;
   uniform float uIntensity;
+  uniform float uByCategory;
+  uniform float uCoreTint;
   varying float vAlpha;
+  varying vec3 vColor;
   void main() {
     if (vAlpha <= 0.0) discard;
     vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -36,14 +45,18 @@ const fragmentShader = /* glsl */ `
     if (r2 > 1.0) discard;
     float core = exp(-r2 * 18.0);
     float halo = exp(-r2 * 4.0) * 0.35;
-    gl_FragColor = vec4((uHeadColor * core * uIntensity + uColor * halo) * vAlpha, 1.0);
+    vec3 coreColor = mix(uHeadColor, mix(vColor, vec3(1.0), uCoreTint), uByCategory);
+    vec3 haloColor = mix(uColor, vColor, uByCategory);
+    gl_FragColor = vec4((coreColor * core * uIntensity + haloColor * halo) * vAlpha, 1.0);
   }
 `;
 
-export function createHeads(traces, tracks) {
+export function createHeads(traces, tracks, aircraft) {
   const n = tracks.length;
   const positions = new Float32Array(n * 3);
   const alphas = new Float32Array(n);
+  const colors = new Float32Array(n * 3);
+  const groups = tracks.map((tr) => groupOf(aircraft[tr.a]?.[3]));
 
   // Running max of tEnd: the first track that can still show at time t is the first whose
   // running max reaches t - headLinger
@@ -64,6 +77,8 @@ export function createHeads(traces, tracks) {
   const alphaAttr = new THREE.BufferAttribute(alphas, 1).setUsage(THREE.DynamicDrawUsage);
   geom.setAttribute('position', posAttr);
   geom.setAttribute('aAlpha', alphaAttr);
+  const colorAttr = new THREE.BufferAttribute(colors, 3);
+  geom.setAttribute('aColor', colorAttr);
 
   const uniforms = {
     uSize: { value: 1 },
@@ -72,6 +87,8 @@ export function createHeads(traces, tracks) {
     uColor: { value: new THREE.Color() },
     uAttenDistance: { value: 1 },
     uIntensity: { value: 1 },
+    uByCategory: { value: 1 },
+    uCoreTint: { value: 0.35 },
     ...edgeFadeUniforms,
   };
   const mat = new THREE.ShaderMaterial({
@@ -136,12 +153,22 @@ export function createHeads(traces, tracks) {
     uniforms.uAttenDistance.value = CONFIG.headAttenDistance;
     uniforms.uHeadColor.value.set(CONFIG.headColor);
     uniforms.uColor.value.set(CONFIG.trailColor);
+    uniforms.uByCategory.value = CONFIG.colorByCategory ? 1 : 0;
+    uniforms.uCoreTint.value = CONFIG.categoryCoreTint;
+    // Category colours are given as they appear on screen (sRGB); the shader works in linear
+    const c = new THREE.Color();
+    const byGroup = Object.fromEntries(Object.entries(CONFIG.categoryColors).map(([k, v]) => [k, c.set(v).toArray()]));
+    groups.forEach((g, i) => colors.set(byGroup[g] ?? byGroup.other, i * 3));
+    colorAttr.needsUpdate = true;
   }
   refresh();
 
   return {
     points,
     setTime,
+    positions,                       // per track, world units before exaggeration (for picking)
+    alphas,                          // per track, 0 when hidden
+    get range() { return [shownFrom, shownTo]; },   // tracks that can be showing now
     get activeCount() { let c = 0; for (let i = shownFrom; i < shownTo; i++) if (alphas[i] > 0) c++; return c; },
     setPixelRatio(pr) { uniforms.uPixelRatio.value = pr; },
     refresh,

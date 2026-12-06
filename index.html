@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title></title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -11,6 +12,29 @@
       <div class="spinner" aria-hidden="true"></div>
       <span class="loading-text"></span>
     </div>
+    <button id="event-btn" class="event-btn glass" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2c.9 0 1.5.8 1.5 1.8V9l8 4.6v2.2l-8-2.4v5l2.2 1.6V22L12 21l-3.7 1v-1.8l2.2-1.6v-5l-8 2.4v-2.2l8-4.6V3.8C10.5 2.8 11.1 2 12 2z"/>
+      </svg>
+    </button>
+    <button id="legend-btn" class="legend-btn glass" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="5.5" cy="6.5" r="2.2"/><circle cx="5.5" cy="12" r="2.2"/><circle cx="5.5" cy="17.5" r="2.2"/>
+        <path d="M10 5.6h10v1.8H10zM10 11.1h10v1.8H10zM10 16.6h10v1.8H10z"/>
+      </svg>
+    </button>
+    <section id="legend" class="legend glass"></section>
+    <button id="info-btn" class="info-btn glass" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="12" cy="7.6" r="1.3"/>
+        <path d="M10.6 10.6h2.4v6.4h1.4v1.6h-4.8V17h1.4v-4.8h-.4z"/>
+      </svg>
+    </button>
+    <section id="aircraft-panel" class="glass"></section>
+    <dialog id="info" class="info glass"></dialog>
+    <div id="hover-ring" class="ring" aria-hidden="true"></div>
+    <div id="select-ring" class="ring" aria-hidden="true"></div>
     <div id="credit"></div>
     <div id="timeline" class="glass"></div>
     <script type="module" src="/src/main.js"></script>

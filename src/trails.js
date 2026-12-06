@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { edgeFadeUniforms, edgeFadeShader } from './edgeFade.js';
+import { CATEGORY_GROUPS, groupOf } from './categories.js';
 
-// Flight tracks as glowing trails, from the aerial-firefighting app, with one colour.
+// Flight tracks as glowing trails, from the aerial-firefighting app. With
+// CONFIG.colorByCategory each track takes its aircraft category's colour (CONFIG.categoryColors,
+// like the firefighting role colours: a per-point category index picks from a uniform array)
+// and the bright streak at the head is a lighter tint of it; otherwise trailColor with a
+// headColor streak.
 //
 // traces = Float32Array of [x, y, z, t] per point, tracks concatenated, each sorted by t;
 // tracks sorted by start time. Each instance is one segment between point i and point i+1,
@@ -35,16 +40,24 @@ const vertexShader = /* glsl */ `
   attribute float instanceIdStart;
   attribute float instanceIdEnd;
   attribute float instanceIdNext;
+  attribute float instanceGroup;       // aircraft category of the track (index into uCategoryColors)
 
   uniform float uTime;
   uniform float uWidth;
   uniform float uHeadWidthBoost;
   uniform float uHeadLength;
   uniform vec2 uResolution;
+  uniform vec3 uColor;
+  uniform vec3 uHeadColor;
+  uniform vec3 uCategoryColors[${CATEGORY_GROUPS.length}];
+  uniform float uByCategory;
+  uniform float uCoreTint;
 
   varying float vT;
   varying float vSide;
   varying float vEdge;
+  varying vec3 vColor;
+  varying vec3 vHeadColor;
 
   #include <common>
   #include <fog_pars_vertex>
@@ -118,14 +131,15 @@ const vertexShader = /* glsl */ `
     vT = t;
     vSide = corner.y;
     vEdge = edgeFade(isEnd ? pB.xz : instanceStart.xz);
+    vec3 cat = uCategoryColors[int(instanceGroup + 0.5)];
+    vColor = mix(uColor, cat, uByCategory);
+    vHeadColor = mix(uHeadColor, mix(cat, vec3(1.0), uCoreTint), uByCategory);
     vec4 mvPosition = isEnd ? mvB : mvA;
     #include <fog_vertex>
   }
 `;
 
 const fragmentShader = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uHeadColor;
   uniform float uTime;
   uniform float uHeadLength;
   uniform float uFadeTime;
@@ -136,6 +150,8 @@ const fragmentShader = /* glsl */ `
   varying float vT;
   varying float vSide;
   varying float vEdge;
+  varying vec3 vColor;
+  varying vec3 vHeadColor;
 
   #include <common>
   #include <fog_pars_fragment>
@@ -148,7 +164,7 @@ const fragmentShader = /* glsl */ `
     tail *= 1.0 - smoothstep(uLifetime * 0.75, uLifetime, age);
     float edge = 1.0 - smoothstep(0.35, 1.0, abs(vSide));
 
-    vec3 col = mix(uColor, uHeadColor, head * 0.85);
+    vec3 col = mix(vColor, vHeadColor, head * 0.85);
     float intensity = tail + head * uHeadIntensity;
     gl_FragColor = vec4(col * intensity * edge * vEdge, 1.0);
 
@@ -178,7 +194,7 @@ const depthFragmentShader = /* glsl */ `
 
 // One chunk: tracks[first..last] as one instanced mesh, plus its depth twin
 // (mesh.userData.depthMesh)
-function chunkMesh(traces, tracks, first, last, material, depthMaterial) {
+function chunkMesh(traces, tracks, groups, first, last, material, depthMaterial) {
   const p0 = tracks[first].start;
   const p1 = tracks[last].start + tracks[last].count;
   const src = traces.subarray(p0 * 4, p1 * 4);
@@ -202,11 +218,13 @@ function chunkMesh(traces, tracks, first, last, material, depthMaterial) {
   geom.setAttribute('instanceNext', attr(12));
 
   const ids = new Float32Array(pointCount + 2);
+  const cats = new Float32Array(pointCount + 2);
   ids[0] = -1;
   ids[ids.length - 1] = -2;
   for (let k = first; k <= last; k++) {
     const tr = tracks[k];
     ids.fill(k - first, tr.start - p0 + 1, tr.start - p0 + 1 + tr.count);
+    cats.fill(groups[k], tr.start - p0 + 1, tr.start - p0 + 1 + tr.count);
   }
   const idb = new THREE.InstancedInterleavedBuffer(ids, 1, 1);
   const idAttr = (offset) => new THREE.InterleavedBufferAttribute(idb, 1, offset);
@@ -214,6 +232,9 @@ function chunkMesh(traces, tracks, first, last, material, depthMaterial) {
   geom.setAttribute('instanceIdStart', idAttr(1));
   geom.setAttribute('instanceIdEnd', idAttr(2));
   geom.setAttribute('instanceIdNext', idAttr(3));
+  // Category of each segment's start point (a segment's two ends share a track when drawn)
+  geom.setAttribute('instanceGroup', new THREE.InterleavedBufferAttribute(
+    new THREE.InstancedInterleavedBuffer(cats, 1, 1), 1, 1));
   geom.instanceCount = pointCount - 1;
 
   const mesh = new THREE.Mesh(geom, material);
@@ -230,8 +251,10 @@ function chunkMesh(traces, tracks, first, last, material, depthMaterial) {
   return mesh;
 }
 
-// tracks: [{ start, count, tStart, tEnd }] in buffer order, sorted by tStart
-export function createTrails(traces, tracks) {
+// tracks: [{ start, count, tStart, tEnd, a }] in buffer order, sorted by tStart;
+// aircraft: meta.aircraft (track.a indexes it; [3] is the ICAO type class)
+export function createTrails(traces, tracks, aircraft) {
+  const groups = tracks.map((tr) => CATEGORY_GROUPS.indexOf(groupOf(aircraft[tr.a]?.[3])));
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -245,6 +268,9 @@ export function createTrails(traces, tracks) {
       uHeadIntensity: { value: 1 },
       uColor: { value: new THREE.Color() },
       uHeadColor: { value: new THREE.Color() },
+      uCategoryColors: { value: CATEGORY_GROUPS.map(() => new THREE.Color()) },
+      uByCategory: { value: 1 },
+      uCoreTint: { value: 0.35 },
       uResolution: { value: new THREE.Vector2(1, 1) },
     },
   ]);
@@ -277,7 +303,7 @@ export function createTrails(traces, tracks) {
   tracks.forEach((tr, k) => {
     points += tr.count;
     if (points >= CHUNK_POINTS || k === tracks.length - 1) {
-      chunks.push(chunkMesh(traces, tracks, first, k, material, depthMaterial));
+      chunks.push(chunkMesh(traces, tracks, groups, first, k, material, depthMaterial));
       first = k + 1;
       points = 0;
     }
@@ -294,6 +320,9 @@ export function createTrails(traces, tracks) {
     uniforms.uHeadIntensity.value = CONFIG.trailHeadIntensity;
     uniforms.uColor.value.set(CONFIG.trailColor);
     uniforms.uHeadColor.value.set(CONFIG.headColor);
+    CATEGORY_GROUPS.forEach((g, i) => uniforms.uCategoryColors.value[i].set(CONFIG.categoryColors[g]));
+    uniforms.uByCategory.value = CONFIG.colorByCategory ? 1 : 0;
+    uniforms.uCoreTint.value = CONFIG.categoryCoreTint;
   }
   refresh();
 

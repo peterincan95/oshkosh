@@ -1,0 +1,58 @@
+# Publishes the live site: every push to main (production) builds the app and
+# deploys it to GitHub Pages.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; let an in-progress one finish
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# Build and deploy are separate jobs (GitHub's own Pages starter layout): deploying in the
+# same job as the upload sometimes ran before the artifact was listed and failed with
+# "No artifacts named github-pages were found".
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # carto-dev-editor is a local linked package used only by the dev server; CI doesn't
+      # have it, so it comes out of package.json before installing (npm ci would refuse the
+      # changed package.json, hence npm install)
+      - name: Install
+        run: |
+          npm pkg delete devDependencies.carto-dev-editor
+          npm install --no-audit --no-fund
+
+      - run: npm run build
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
