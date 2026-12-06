@@ -1,0 +1,12 @@
+# Source data stays local: ADS-B extracts (GBs), DEM tiles and OSM water. See the README to
+# rebuild public/data.
+data/
+OshkoshGIS/
+
+node_modules/
+dist/
+.venv/
+*.log
+.DS_Store
+__pycache__/
+scripts/.cache/
