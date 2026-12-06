@@ -14,6 +14,7 @@
   --timeline-h: 52px;
   --credit-w: 190px;
   --search-h: 44px;
+  --side-w: 300px;             /* search box and aircraft panel */
 }
 
 * { box-sizing: border-box; }
@@ -206,7 +207,7 @@ html, body {
   position: fixed;
   top: calc(var(--gutter) + var(--search-h) + 8px);   /* under the search box */
   left: var(--gutter);
-  width: 270px;
+  width: var(--side-w);
   max-width: calc(100% - 2 * var(--gutter) - 3 * (52px + 10px));   /* clear of the buttons */
   overflow: hidden;
   z-index: 5;
@@ -256,14 +257,22 @@ html, body {
 .ap-details p[hidden] { display: none; }
 .ap-details span { color: rgba(230, 236, 240, 0.8); }
 .ap-details b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.ap-stats { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 8px; }
+/* Always one line, whatever the number of digits */
+.ap-stats {
+  display: flex;
+  justify-content: space-between;
+  column-gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 
 /* ---------- Tail-number search (top left) ---------- */
 .search {
   position: fixed;
   top: var(--gutter);
   left: var(--gutter);
-  width: 270px;
+  width: var(--side-w);
   max-width: calc(100% - 2 * var(--gutter) - 3 * (52px + 10px));   /* clear of the buttons */
   height: var(--search-h);
   z-index: 6;
@@ -529,6 +538,7 @@ html, body {
 }
 @media (max-width: 560px) {
   #timeline { gap: 6px; padding: 0 6px; }
-  #aircraft-panel { width: 240px; }
+  #aircraft-panel, .search { width: 240px; }
+  .ap-stats { flex-direction: column; }      /* too narrow for one line: always one per line */
 }
 
