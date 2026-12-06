@@ -9,7 +9,10 @@ Inputs:  data/oshkosh_2026_airshow.parquet
 Outputs (public/data/):
   flights.bin   float32 [x, y, z, t] per point, grouped by track (one track per flight_id),
                 tracks sorted by start time, each track sorted by t
-  meta.json     startTime, duration, origin, roles, tracks [{ start, count, tStart, tEnd, role }]
+  meta.json     startTime, duration, origin, roles, tracks [{ start, count, tStart, tEnd, role, a }],
+                aircraft [[tail, type, owner, class], ...] (track.a indexes it; one row per
+                airframe). class is the ICAO type description, e.g. L2J = landplane, 2 engines,
+                jet (from data/icao_aircraft_types2.js, the tar1090-db type table)
                 and terrain (a copy of terrain.json)
 
 Coordinates: UTM zone 16N (EPSG:32616), in metres from the KOSH reference point:
@@ -31,7 +34,9 @@ its neighbours passes within TOLERANCE metres of where the aircraft was at that 
 positions are dropped, and single-point spikes faster than MAX_SPEED are removed.
 """
 
+import gzip
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,6 +46,7 @@ from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "oshkosh_2026_airshow.parquet"
+TYPES = ROOT / "data" / "icao_aircraft_types2.js"   # gzipped JSON {type: [name, class, wtc]}
 OUT = ROOT / "public" / "data"
 
 START = datetime(2026, 7, 17, 10, tzinfo=timezone.utc)    # 05:00 CDT 17 Jul
@@ -57,6 +63,50 @@ MIN_HEIGHT = 3.0     # m above the terrain for airborne points
 MIN_OFFSET_SAMPLES = 8
 
 ROLES = ["arrival", "departure", "local", "pass", "ground"]
+
+# FAA registry text is upper case; these words stay that way when it is title-cased
+KEEP_UPPER = {"LLC", "LP", "LLP", "II", "III", "IV", "USA", "US", "PC", "PLLC", "NA", "DBA",
+              "FBO", "EAA", "CAP", "AG", "BV", "PA", "OK", "TX", "NE", "SE", "NW", "SW", "DC", "UK", "GA"}
+
+
+def tidy(text):
+    """Title-case the all-caps words of registry text, leaving codes (words with digits) and
+    abbreviations."""
+    out = []
+    for w in (text or "").split(" "):
+        bare = w.strip(",.&()")
+        if bare in KEEP_UPPER or any(c.isdigit() for c in w) or w != w.upper():
+            out.append(w)
+        else:
+            # capital after the start and after - & / ' ( . : "T&S" -> "T&S", "O'NEIL" -> "O'Neil"
+            # (but not a final 's: "CAPTAIN'S" -> "Captain's")
+            out.append(re.sub(r"(^|[-&/(.]|'(?!s\b))([a-z])", lambda m: m.group(1) + m.group(2).upper(), w.lower()))
+    return " ".join(out)
+
+
+def aircraft_table(con, t0):
+    """Per flight_id: index into a table of [tail, type, owner, class] rows, one per airframe."""
+    classes = {k: v[1] for k, v in json.loads(gzip.open(TYPES).read()).items()}
+    rows = con.execute(f"""
+        SELECT flight_id, any_value(icao),
+               max(NULLIF(registration, '')), max(NULLIF(flight, '')),
+               max(NULLIF(type, '')), max(NULLIF(description, '')), max(NULLIF(owner_operator, ''))
+        FROM read_parquet('{SRC.as_posix()}')
+        WHERE stale = 0 AND unix_ts >= {t0} AND site IN {KEEP_SITES}
+        GROUP BY flight_id
+    """).fetchall()
+    table, index, by_flight = [], {}, {}
+    for fid, icao, reg, callsign, typ, desc, owner in rows:
+        tail = reg or (callsign or "").strip() or (icao or "").lstrip("~").upper()
+        kind = tidy(desc) if desc else (typ or "")
+        if desc and typ and typ.upper() not in kind.upper().replace("-", ""):
+            kind = f"{kind} ({typ})"
+        row = (tail, kind, tidy(owner), classes.get(typ or "", ""))
+        if row not in index:
+            index[row] = len(table)
+            table.append(list(row))
+        by_flight[fid] = index[row]
+    return table, by_flight
 KEEP_SITES = ("KOSH", "SEAPLANE")   # flights whose first-priority site is one of these
 
 
@@ -182,6 +232,8 @@ def main():
     baro = np.where(np.isnan(cols["alt_baro_ft"].astype(float)), np.nan, cols["alt_baro_ft"].astype(float))
     geom = cols["alt_geom_ft"].astype(float)
     print(f"{len(t_all):,} points read")
+    aircraft, aircraft_of = aircraft_table(con, t0)
+    print(f"{len(aircraft):,} aircraft")
 
     tf = Transformer.from_crs("EPSG:4326", "EPSG:32616", always_xy=True)
     e0, n0 = tf.transform(KOSH_LON, KOSH_LAT)
@@ -229,7 +281,7 @@ def main():
     for tr in tracks:
         cnt = len(tr["pts"])
         meta_tracks.append({"start": offset, "count": cnt, "tStart": round(tr["tStart"], 1),
-                            "tEnd": round(tr["tEnd"], 1), "role": tr["role"]})
+                            "tEnd": round(tr["tEnd"], 1), "role": tr["role"], "a": aircraft_of[tr["id"]]})
         chunks.append(tr["pts"])
         offset += cnt
     buf = np.concatenate(chunks)
@@ -244,6 +296,7 @@ def main():
         "roles": ROLES,
         "flights": {"file": "flights.bin", "points": int(len(buf))},
         "tracks": meta_tracks,
+        "aircraft": aircraft,
         "terrain": json.loads((OUT / "terrain.json").read_text(encoding="utf-8")),
     }
     (OUT / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))

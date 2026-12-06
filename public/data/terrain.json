@@ -218,5 +218,13 @@
         "S2C_MSIL2A_20260623T163841_R126_T16TCP_20260623T214811"
       ]
     }
+  },
+  "footprint": {
+    "file": "footprint.png",
+    "xMin": -1920.5,
+    "xMax": 1339.5,
+    "zMin": -1543.6,
+    "zMax": 3831.4,
+    "range": 120.0
   }
 }

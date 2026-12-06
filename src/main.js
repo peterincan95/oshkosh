@@ -15,8 +15,16 @@ import { createTimeline } from './timeline.js';
 import { createCameraRig } from './camera.js';
 import { createCameraFx } from './fx.js';
 import { createDaylight } from './daylight.js';
+import { createAirports } from './airports.js';
+import { createLabels } from './labels.js';
+import { createAircraftPicker } from './aircraftPicker.js';
+import { createAircraftPanel } from './aircraftPanel.js';
+import { createInfo } from './info.js';
+import { createLegend } from './legend.js';
 import '@fontsource/roboto/400.css';
 import '@fontsource/roboto/500.css';
+import '@fontsource/roboto/700.css';
+import '@fontsource/roboto-condensed/500.css';   // airport label
 import './style.css';
 
 document.title = COPY.pageTitle;
@@ -27,6 +35,9 @@ const loadingText = loadingEl.querySelector('.loading-text');
 function applyCopy() {
   document.title = COPY.pageTitle;
   creditEl.textContent = COPY.dataCredit;
+  const eventBtn = document.getElementById('event-btn');
+  eventBtn.setAttribute('aria-label', COPY.zoomToEventLabel);
+  eventBtn.title = COPY.zoomToEventLabel;
   if (!loadingEl.hidden) loadingText.textContent = COPY.loading;
 }
 applyCopy();
@@ -41,7 +52,8 @@ function applyUiColors() {
 applyUiColors();
 
 async function init() {
-  const meta = await fetch(CONFIG.dataPath + 'meta.json').then((r) => r.json());
+  const json = (file) => fetch(CONFIG.dataPath + file).then((r) => r.json());
+  const [meta, airportList, places] = await Promise.all([json('meta.json'), json('airports.json'), json('places.json')]);
   const traces = new Float32Array(
     await fetch(CONFIG.dataPath + meta.flights.file).then((r) => r.arrayBuffer()),
   );
@@ -72,16 +84,20 @@ async function init() {
   const terrain = await createTerrain(meta.terrain);
   world.add(terrain.mesh);
 
-  const trails = createTrails(traces, meta.tracks);
+  const trails = createTrails(traces, meta.tracks, meta.aircraft);
   world.add(trails.group);
 
-  const heads = createHeads(traces, meta.tracks);
+  const heads = createHeads(traces, meta.tracks, meta.aircraft);
   world.add(heads.points);
+
+  const airports = createAirports(airportList, terrain);
+  world.add(airports.points);
 
   // ---------- Camera ----------
   const camera = new THREE.PerspectiveCamera(40, 1, 10, 1e6);
   const startPoint = new THREE.Vector3(CONFIG.startTarget.x, 0, CONFIG.startTarget.z);
   const rig = createCameraRig(camera, canvas, terrain, startPoint);
+  const labels = await createLabels(airportList, places, terrain, renderer);
 
   // ---------- Post ----------
   const composer = new EffectComposer(renderer);
@@ -102,6 +118,32 @@ async function init() {
     startTime: meta.startTime,
   });
 
+  // ---------- Aircraft hover / click, zoom to the event ----------
+  const panel = createAircraftPanel(document.getElementById('aircraft-panel'), {
+    traces,
+    tracks: meta.tracks,
+    aircraft: meta.aircraft,
+    fieldElevationFt: meta.origin.elevationFt,
+    onClose: () => picker.setSelected(null),
+    onTrack: (i) => picker.setSelected(i),     // the same aircraft's next flight
+  });
+  const picker = createAircraftPicker(canvas, document.getElementById('hover-ring'), document.getElementById('select-ring'), {
+    camera,
+    heads,
+    tracks: meta.tracks,
+    onSelect(i) {
+      picker.setSelected(i);
+      panel.open(i);
+    },
+  });
+  rig.setKeepOnPress(() => picker.hovered !== null);   // clicking an aircraft doesn't stop a camera move
+
+  const legend = createLegend(document.getElementById('legend'), document.getElementById('legend-btn'));
+
+  document.getElementById('event-btn').addEventListener('click', () => {
+    rig.flyTo(CONFIG.eventViewTarget.x, CONFIG.eventViewTarget.z, CONFIG.eventViewDistance);
+  });
+
   // ---------- Settings from CONFIG (also run by the dev editor after each change) ----------
   function refresh() {
     renderer.toneMappingExposure = CONFIG.exposure;
@@ -111,9 +153,13 @@ async function init() {
     terrain.refreshMaterial();
     terrain.refreshImagery();
     terrain.refreshWater();
+    terrain.refreshFootprint();
     refreshEdgeFade();
     trails.refresh();
     heads.refresh();
+    airports.refresh();
+    picker.refresh();
+    legend.refresh();
     bloom.strength = CONFIG.bloomStrength;
     bloom.radius = CONFIG.bloomRadius;
     bloom.threshold = CONFIG.bloomThreshold;
@@ -133,6 +179,8 @@ async function init() {
     camera.updateProjectionMatrix();
     trails.setResolution(w * pr, h * pr);
     heads.setPixelRatio(pr);
+    airports.setPixelRatio(pr);
+    labels.setViewportHeight(h * pr);
     background.setSize(w * pr, h * pr);
     terrain.setLodScale(h * pr, camera.fov);   // also picks up verticalExaggeration / terrainLodError
   }
@@ -142,7 +190,7 @@ async function init() {
   // ---------- Loop ----------
   const timer = new THREE.Timer();
   timer.connect(document);
-  renderer.setAnimationLoop((now) => {
+  const frame = (now) => {
     timer.update(now);
     const dt = Math.min(timer.getDelta(), 0.1);
     const t = timeline.tick(dt);
@@ -153,15 +201,33 @@ async function init() {
     terrain.update(sky);
     scene.fog.density = CONFIG.fogAmount / rig.distance;
     fx.update(dt, rig.tiltAmount, rig.distance, t);
+    panel.update(t);
     composer.render();
-  });
+    // Labels go on top of the finished frame, untouched by post-processing
+    labels.update(camera, rig.tiltAmount, rig.azimuth, rig.distance, fx.dof);
+    picker.update(t);
+    renderer.autoClear = false;
+    renderer.setRenderTarget(null);
+    renderer.render(labels.scene, camera);
+    renderer.autoClear = true;
+  };
+  renderer.setAnimationLoop(frame);
 
   loadingEl.hidden = true;
-  if (CONFIG.autoplay) timeline.setPlaying(true);
+  // The info window opens first; playback starts when it's first closed
+  let started = false;
+  const info = createInfo(document.getElementById('info'), document.getElementById('info-btn'), {
+    onClose() {
+      if (started) return;
+      started = true;
+      if (CONFIG.autoplay) timeline.setPlaying(true);
+    },
+  });
+  info.open();
 
   // ---------- Dev editor and console handle (dev server only; not in production builds) ----------
   if (import.meta.env.DEV) {
-    window.__viz = { scene, camera, rig, terrain, trails, heads, timeline, bloom, fx, daylight, meta, renderer, composer, world, CONFIG };
+    window.__viz = { frame, legend, scene, camera, rig, terrain, trails, heads, airports, labels, picker, panel, info, timeline, bloom, fx, daylight, meta, renderer, composer, world, CONFIG };
     import('carto-dev-editor').then(({ editor }) => {
       editor.register('settings', {
         refresh,
@@ -185,6 +251,19 @@ async function init() {
           'CONFIG.sunMinElevation': { min: 0, max: 90, unit: '°' },
           'CONFIG.sceneLatitude': false,
           'CONFIG.sceneLongitude': false,
+          'CONFIG.labelFont': false,
+          'CONFIG.airportLabelFont': false,
+          'CONFIG.labelFontWeight': false,
+          'CONFIG.placeMajorCount': { min: 0, max: places.major.length, step: 1 },
+          'CONFIG.placeMinorCount': { min: 0, max: places.minor.length, step: 1 },
+          'CONFIG.placeMinorDistance': { unit: 'm', min: 5000, max: 300000 },
+          'CONFIG.eventViewDistance': { unit: 'm', min: 7465, max: 100000 },
+          'CONFIG.footprintImageryStrength': { min: 0, max: 1 },
+          'CONFIG.footprintImageryBrightness': { min: 0, max: 4 },
+          'CONFIG.footprintImagerySaturation': { min: 0, max: 3 },
+          'CONFIG.footprintOutlineWidth': { min: 0, max: 10, unit: 'px' },
+          'CONFIG.footprintOutlineOpacity': { min: 0, max: 1 },
+          'CONFIG.footprintOutlineGlow': { min: 0, max: 3 },
         },
         camera: {
           label: 'Start view',
