@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { COPY } from './strings.js';
+import { sunPosition } from './daylight.js';
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 const ICON_MINUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v2H6z"/></svg>';
@@ -9,6 +10,11 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.
 // Playback state + the scrubber bar along the bottom of the screen.
 // onSeek(t) runs when the user moves the playhead (scrub, arrow keys, replay from the end),
 // not as playback advances.
+// The bar is shaded darker at night (sun below the horizon at the airport), and
+// setFlights() marks the selected aircraft's flights on it in its colour. The range input
+// sits on top, transparent, so dragging anywhere on the bar scrubs; the playhead (.tl-head)
+// is drawn separately. Everything on the bar is placed on the same scale as the input's
+// thumb: inset by half the thumb (--thumb) at each end.
 export function createTimeline(root, { duration, startTime, onSeek }) {
   const start = new Date(startTime);
   // Wall-clock time at the airshow, whatever the viewer's time zone
@@ -27,6 +33,10 @@ export function createTimeline(root, { duration, startTime, onSeek }) {
     <button class="tl-btn tl-play" type="button"></button>
     <span class="tl-time tl-start">${stamp(0)}</span>
     <div class="tl-track">
+      <div class="tl-bar" aria-hidden="true">
+        <div class="tl-lane"><div class="tl-nights"></div><div class="tl-flights"></div></div>
+      </div>
+      <div class="tl-head" aria-hidden="true"></div>
       <input class="tl-range" type="range" min="0" max="${duration}" step="any" value="0">
       <output class="tl-now" aria-hidden="true"></output>
     </div>
@@ -48,6 +58,36 @@ export function createTimeline(root, { duration, startTime, onSeek }) {
   const fasterBtn = root.querySelector('.tl-faster');
   slowerBtn.setAttribute('aria-label', COPY.slowerLabel);
   fasterBtn.setAttribute('aria-label', COPY.fasterLabel);
+
+  // Night: where the sun's upper edge is below the horizon (-0.833° allows for refraction),
+  // sampled every few minutes
+  const nightsEl = root.querySelector('.tl-nights');
+  const flightsEl = root.querySelector('.tl-flights');
+  const pct = (t) => `${(t / duration) * 100}%`;
+  const span = (cls, t0, t1) => `<i class="${cls}" style="left:${pct(t0)};width:${pct(t1 - t0)}"></i>`;
+  // Nights are widened by --night-blur at each side, where they fade out (see the CSS); one
+  // that starts or ends with the data runs past the bar's end far enough that its fade is
+  // hidden, so it's fully dark right to the end
+  const nightSpan = (t0, t1) => {
+    const left = t0 <= 0 ? 'calc(var(--thumb) / -2 - 2 * var(--night-blur))' : `calc(${pct(t0)} - var(--night-blur))`;
+    const right = t1 >= duration ? 'calc(var(--thumb) / -2 - 2 * var(--night-blur))'
+      : `calc(${100 - (t1 / duration) * 100}% - var(--night-blur))`;
+    return `<i class="tl-night" style="left:${left};right:${right}"></i>`;
+  };
+  {
+    const STEP = 120;
+    let html = '';
+    let from = null;
+    for (let t = 0; t <= duration + STEP; t += STEP) {
+      const tt = Math.min(t, duration);
+      const night = sunPosition(new Date(start.getTime() + tt * 1000), CONFIG.sceneLatitude, CONFIG.sceneLongitude)
+        .elevation * 180 / Math.PI < -0.833;
+      if (night && from === null) from = tt;
+      if ((!night || tt >= duration) && from !== null) { html += nightSpan(from, tt); from = null; }
+      if (tt >= duration) break;
+    }
+    nightsEl.innerHTML = html;
+  }
 
   const state = {
     time: 0,
@@ -95,6 +135,28 @@ export function createTimeline(root, { duration, startTime, onSeek }) {
   }
 
   playBtn.addEventListener('click', () => setPlaying(!state.playing));
+
+  // The time bubble above the playhead can be dragged too. Keep the grab point under the
+  // pointer, and map onto the input's scale (inset by half its thumb at each end).
+  let grab = null;
+  const timeAt = (clientX) => {
+    const r = range.getBoundingClientRect();
+    const thumb = parseFloat(getComputedStyle(range.parentElement).getPropertyValue('--thumb')) || 0;
+    return ((clientX - r.left - thumb / 2) / (r.width - thumb)) * duration;
+  };
+  nowLabel.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    nowLabel.setPointerCapture(e.pointerId);
+    grab = timeAt(e.clientX) - state.time;
+    nowLabel.classList.add('dragging');
+  });
+  nowLabel.addEventListener('pointermove', (e) => {
+    if (grab !== null) seek(timeAt(e.clientX) - grab);
+  });
+  const release = () => { grab = null; nowLabel.classList.remove('dragging'); };
+  nowLabel.addEventListener('pointerup', release);
+  nowLabel.addEventListener('pointercancel', release);
   range.addEventListener('input', () => seek(parseFloat(range.value)));
 
   window.addEventListener('keydown', (e) => {
@@ -117,6 +179,13 @@ export function createTimeline(root, { duration, startTime, onSeek }) {
   return {
     state,
     setPlaying,
+    // Mark flights on the bar: [[tStart, tEnd], …] in data seconds, in a CSS colour; an empty
+    // list clears them
+    setFlights(spans, colour) {
+      flightsEl.innerHTML = spans.map(([a, b]) => span('tl-flight', a, b)).join('');
+      if (colour) root.style.setProperty('--tl-flight', colour);
+      else root.style.removeProperty('--tl-flight');     // the CSS falls back to the accent
+    },
     // Advance by wall-clock seconds; returns current data time
     tick(dt) {
       if (state.playing) {

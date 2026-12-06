@@ -14,6 +14,10 @@ export const COPY = {
   zoomToEventLabel: 'Zoom to Wittman Regional Airport',
   closeLabel: 'Close',
   legendLabel: 'Legend',
+  // Tail-number search
+  searchLabel: 'Search aircraft by tail number',
+  searchPlaceholder: 'Search tail number',
+  searchNoResults: 'No aircraft with that tail number',
   // Legend of the aircraft category colours
   legendTitle: 'Aircraft category',
   categoryGroups: {

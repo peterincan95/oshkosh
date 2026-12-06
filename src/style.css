@@ -6,11 +6,15 @@
   --text-dim: #8b98a2;
   --accent: #be2f23;
   --track: rgba(255, 255, 255, 0.14);
+  --tl-day: rgba(255, 255, 255, 0.14);    /* timeline bar by day */
+  --tl-night: rgba(0, 0, 0, 0.28);        /* laid over it at night */
   --focus: #ffd3df;
   --playhead: #fff;            /* the app sets --accent, --playhead and --focus from CONFIG */
   --gutter: 16px;
   --timeline-h: 52px;
   --credit-w: 190px;
+  --search-h: 44px;
+  --side-w: 300px;             /* search box and aircraft panel */
 }
 
 * { box-sizing: border-box; }
@@ -201,9 +205,9 @@ html, body {
 #aircraft-panel {
   --ap-accent: var(--ap-cat, var(--accent));
   position: fixed;
-  top: var(--gutter);
+  top: calc(var(--gutter) + var(--search-h) + 8px);   /* under the search box */
   left: var(--gutter);
-  width: 270px;
+  width: var(--side-w);
   max-width: calc(100% - 2 * var(--gutter) - 3 * (52px + 10px));   /* clear of the buttons */
   overflow: hidden;
   z-index: 5;
@@ -253,7 +257,85 @@ html, body {
 .ap-details p[hidden] { display: none; }
 .ap-details span { color: rgba(230, 236, 240, 0.8); }
 .ap-details b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.ap-stats { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 8px; }
+/* Always one line, whatever the number of digits */
+.ap-stats {
+  display: flex;
+  justify-content: space-between;
+  column-gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---------- Tail-number search (top left) ---------- */
+.search {
+  position: fixed;
+  top: var(--gutter);
+  left: var(--gutter);
+  width: var(--side-w);
+  max-width: calc(100% - 2 * var(--gutter) - 3 * (52px + 10px));   /* clear of the buttons */
+  height: var(--search-h);
+  z-index: 6;
+}
+.search > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  fill: var(--text-dim);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 100%;
+  padding: 0 12px 0 38px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+.search-input::placeholder { color: var(--text-dim); }
+.search-input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.search-input::-webkit-search-cancel-button { filter: invert(1) grayscale(1); opacity: 0.6; cursor: pointer; }
+.search-list {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: calc(100% + 6px);
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: rgba(18, 22, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.search-list[hidden] { display: none; }
+.search-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 14px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.search-list li b { flex: none; font-weight: 700; }
+.search-list li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.search-list li[aria-selected="true"], .search-list li[data-k]:hover { background: rgba(255, 255, 255, 0.1); }
+.search-list .search-empty { color: var(--text-dim); cursor: default; }
 
 /* ---------- Data credit ---------- */
 #credit {
@@ -333,11 +415,71 @@ html, body {
   white-space: nowrap;
 }
 
-.tl-track { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.tl-track {
+  --thumb: 12px;                 /* the range input's (invisible) thumb; the bar uses the same scale */
+  --bar-h: 26px;
+  --night-blur: 10px;            /* width of the soft edge between day and night */
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* The bar: day and night shading, and the selected aircraft's flights */
+.tl-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--bar-h);
+  transform: translateY(-50%);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--tl-day);
+  pointer-events: none;
+}
+.tl-lane { position: absolute; inset: 0 calc(var(--thumb) / 2); }
+.tl-nights, .tl-flights { position: absolute; inset: 0; }
+.tl-lane i { position: absolute; top: 0; bottom: 0; }
+.tl-night {
+  background: var(--tl-night);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 calc(2 * var(--night-blur)), #000 calc(100% - 2 * var(--night-blur)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 calc(2 * var(--night-blur)), #000 calc(100% - 2 * var(--night-blur)), transparent);
+}
+.tl-flight {
+  min-width: 2px;                /* short flights stay visible */
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--tl-flight, var(--accent)) 100%, #fff 15%),
+    color-mix(in srgb, var(--tl-flight, var(--accent)) 85%, #000));
+}
+
+/* Playhead: a line across the bar with a dot on top */
+.tl-head {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--progress, 0));
+  width: 2px;
+  height: var(--bar-h);
+  transform: translate(-50%, -50%);
+  background: var(--playhead);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.tl-head::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--playhead);
+}
 
 /* Current time, riding above the playhead */
 .tl-now {
-  --thumb: 14px;
   --gap: -1px;                   /* clear space between the bubble and the timeline's edge */
   position: absolute;
   bottom: calc(50% + var(--timeline-h) / 2 + var(--gap));   /* from the track centre */
@@ -353,51 +495,37 @@ html, body {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
-.tl-now::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  width: 1px;
-  height: calc(var(--timeline-h) / 2 + var(--gap) - 16px);   /* down to just above the playhead */
-  background: rgba(255, 255, 255, 0.5);
-}
+.tl-now.dragging { cursor: grabbing; }
 
+/* The input itself is invisible: it only takes the drags, clicks and keys */
 .tl-range {
+  position: relative;
   width: 100%;
-  height: 28px;
+  height: var(--bar-h);
   margin: 0;
   background: transparent;
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
 }
-.tl-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-.tl-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) calc(var(--progress, 0) * 100%), var(--track) calc(var(--progress, 0) * 100%));
-}
-.tl-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
-.tl-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+.tl-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.tl-range::-webkit-slider-runnable-track { height: var(--bar-h); background: transparent; }
+.tl-range::-moz-range-track { height: var(--bar-h); background: transparent; }
 .tl-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 50%;
-  background: var(--playhead);
-  box-shadow: 0 0 10px var(--accent);
+  width: var(--thumb);
+  height: var(--bar-h);
+  opacity: 0;
 }
 .tl-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: var(--thumb);
+  height: var(--bar-h);
   border: 0;
-  border-radius: 50%;
-  background: var(--playhead);
-  box-shadow: 0 0 10px var(--accent);
+  opacity: 0;
 }
 
 /* Narrower screens: timeline spans the width, credit sits above it */
@@ -410,6 +538,7 @@ html, body {
 }
 @media (max-width: 560px) {
   #timeline { gap: 6px; padding: 0 6px; }
-  #aircraft-panel { width: 240px; }
+  #aircraft-panel, .search { width: 240px; }
+  .ap-stats { flex-direction: column; }      /* too narrow for one line: always one per line */
 }
 

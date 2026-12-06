@@ -198,5 +198,6 @@ export function createAircraftPanel(root, { traces, tracks, aircraft, fieldEleva
       refreshValues();
     },
     get track() { return track; },
+    get plane() { return plane; },     // index into aircraft, or null when closed
   };
 }

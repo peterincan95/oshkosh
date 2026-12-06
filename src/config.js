@@ -162,6 +162,7 @@ export const CONFIG = {
   startTarget: { x: 0, z: 0 }, // world m — ground point at the centre of the opening view
   eventViewTarget: { x: 0, z: 0 },  // world m — centre of the "zoom to the event" view (KOSH)
   eventViewDistance: 12000,    // m — zoom distance of the "zoom to the event" view
+  searchViewDistance: 8000,    // m — zoom distance when a searched aircraft is in the air
   cameraFlyTime: 2.5,          // s — length of camera moves
   nearPlaneFactor: 0.005,      // near plane = zoom distance × this
   farPlaneFactor: 30,          // far plane = zoom distance × this
@@ -169,7 +170,7 @@ export const CONFIG = {
   // Playback
   autoplay: true,              // start playing as soon as the app has loaded
   speeds: [60, 120, 300, 600, 900, 1800, 3600, 7200],
-  defaultSpeed: 900,
+  defaultSpeed: 300,
   keyboardStep: 3600,          // s per arrow-key press
   timeZone: 'America/Chicago', // data spans 05:00 Jul 17 – 24:00 Jul 27 2026, Central time
   locale: 'en-US',

@@ -21,6 +21,8 @@ import { createAircraftPicker } from './aircraftPicker.js';
 import { createAircraftPanel } from './aircraftPanel.js';
 import { createInfo } from './info.js';
 import { createLegend } from './legend.js';
+import { createSearch } from './search.js';
+import { groupOf } from './categories.js';
 import '@fontsource/roboto/400.css';
 import '@fontsource/roboto/500.css';
 import '@fontsource/roboto/700.css';
@@ -124,19 +126,52 @@ async function init() {
     tracks: meta.tracks,
     aircraft: meta.aircraft,
     fieldElevationFt: meta.origin.elevationFt,
-    onClose: () => picker.setSelected(null),
+    onClose: () => { picker.setSelected(null); showFlights(); },
     onTrack: (i) => picker.setSelected(i),     // the same aircraft's next flight
   });
+  // The selected aircraft's flights, marked on the timeline in its category colour
+  const flightsOf = new Map();
+  meta.tracks.forEach((tr, i) => {
+    if (!flightsOf.has(tr.a)) flightsOf.set(tr.a, []);
+    flightsOf.get(tr.a).push(i);
+  });
+  function showFlights() {
+    const a = panel.plane;
+    if (a === null) { timeline.setFlights([]); return; }
+    const colour = CONFIG.colorByCategory ? CONFIG.categoryColors[groupOf(meta.aircraft[a]?.[3])] : null;
+    timeline.setFlights(flightsOf.get(a).map((i) => [meta.tracks[i].tStart, meta.tracks[i].tEnd]), colour);
+  }
+  function select(i) {
+    picker.setSelected(i);
+    panel.open(i);
+    showFlights();
+  }
   const picker = createAircraftPicker(canvas, document.getElementById('hover-ring'), document.getElementById('select-ring'), {
     camera,
     heads,
     tracks: meta.tracks,
-    onSelect(i) {
-      picker.setSelected(i);
-      panel.open(i);
-    },
+    onSelect: select,
   });
   rig.setKeepOnPress(() => picker.hovered !== null);   // clicking an aircraft doesn't stop a camera move
+
+  // Tail-number search: opens the aircraft on its flight in progress, else its next one, else
+  // its last, and flies the camera to it if it's in the air now
+  const search = createSearch(document.getElementById('search'), {
+    aircraft: meta.aircraft,
+    hasFlights: (a) => flightsOf.has(a),
+    onPick(a) {
+      const t = timeline.state.time;
+      const ids = flightsOf.get(a);
+      const now = ids.find((i) => meta.tracks[i].tStart <= t && t <= meta.tracks[i].tEnd);
+      const next = ids.find((i) => meta.tracks[i].tStart > t);
+      const i = now ?? next ?? ids[ids.length - 1];
+      select(i);
+      if (now !== undefined) {
+        heads.setTime(t);                        // make sure its position is current
+        rig.flyTo(heads.positions[i * 3], heads.positions[i * 3 + 2], CONFIG.searchViewDistance);
+      }
+    },
+  });
 
   const legend = createLegend(document.getElementById('legend'), document.getElementById('legend-btn'));
 
@@ -160,6 +195,8 @@ async function init() {
     airports.refresh();
     picker.refresh();
     legend.refresh();
+    showFlights();
+    search.applyCopy();
     bloom.strength = CONFIG.bloomStrength;
     bloom.radius = CONFIG.bloomRadius;
     bloom.threshold = CONFIG.bloomThreshold;
@@ -227,7 +264,7 @@ async function init() {
 
   // ---------- Dev editor and console handle (dev server only; not in production builds) ----------
   if (import.meta.env.DEV) {
-    window.__viz = { frame, legend, scene, camera, rig, terrain, trails, heads, airports, labels, picker, panel, info, timeline, bloom, fx, daylight, meta, renderer, composer, world, CONFIG };
+    window.__viz = { frame, search, legend, scene, camera, rig, terrain, trails, heads, airports, labels, picker, panel, info, timeline, bloom, fx, daylight, meta, renderer, composer, world, CONFIG };
     import('carto-dev-editor').then(({ editor }) => {
       editor.register('settings', {
         refresh,
@@ -258,6 +295,7 @@ async function init() {
           'CONFIG.placeMinorCount': { min: 0, max: places.minor.length, step: 1 },
           'CONFIG.placeMinorDistance': { unit: 'm', min: 5000, max: 300000 },
           'CONFIG.eventViewDistance': { unit: 'm', min: 7465, max: 100000 },
+          'CONFIG.searchViewDistance': { unit: 'm', min: 1000, max: 60000 },
           'CONFIG.footprintImageryStrength': { min: 0, max: 1 },
           'CONFIG.footprintImageryBrightness': { min: 0, max: 4 },
           'CONFIG.footprintImagerySaturation': { min: 0, max: 3 },
