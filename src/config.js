@@ -102,6 +102,8 @@ export const CONFIG = {
   // Hover and selection
   hoverRadius: 16,             // px — how close the pointer has to be to an aircraft
   tapRadius: 32,               // px — the same for a tap on a touch screen
+  phoneMaxWidth: 599,          // px — a touch screen narrower than this, or shorter than
+  phoneMaxHeight: 499,         // this, is a phone: it gets the "best on a bigger screen" notice
   hoverRingSize: 26,           // px — ring diameter
   hoverRingWidth: 2,           // px — ring line width
   selectRingColor: '#ffffff',  // ring that stays on the clicked aircraft
