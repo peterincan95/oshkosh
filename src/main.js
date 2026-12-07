@@ -37,7 +37,10 @@ const loadingText = loadingEl.querySelector('.loading-text');
 // Copy is read when shown, so the dev editor's edits appear on refresh()
 function applyCopy() {
   document.title = COPY.pageTitle;
-  creditEl.textContent = COPY.dataCredit;
+  creditEl.replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'credit-byline', textContent: COPY.byline }),
+    Object.assign(document.createElement('span'), { textContent: COPY.dataCredit }),
+  );
   const eventBtn = document.getElementById('event-btn');
   eventBtn.setAttribute('aria-label', COPY.zoomToEventLabel);
   eventBtn.title = COPY.zoomToEventLabel;

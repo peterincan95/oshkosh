@@ -3,6 +3,7 @@ export const COPY = {
   pageTitle: 'AirVenture 2026: Flights over Oshkosh',
   loading: 'Loading flights…',
   loadError: 'The flight data couldn’t be loaded. Try refreshing the page.',
+  byline: 'Peter Atwood, 2026',     // above the data credit
   dataCredit: 'Data: adsb.lol, USGS, Copernicus Sentinel-2, © OpenStreetMap contributors, US Census Bureau',
   // Accessible labels for controls
   playLabel: 'Play',
