@@ -47,6 +47,10 @@ export const COPY = {
   aircraftAltitude: 'alt:',
   aircraftSpeed: 'speed:',
   aircraftHeading: 'heading:',
+  // Notice shown on phones (src/phoneNotice.js), before the info window
+  phoneNoticeTitle: 'Best on a bigger screen',
+  phoneNoticeMessage: 'This map isn’t optimized for phone screens, so some controls may be hard to use and details hard to read. For the best experience, open it on a tablet or desktop computer.',
+  phoneNoticeContinue: 'Continue anyway',
   // Info window, shown on load and from the info button
   infoLabel: 'About this map',
   infoTitle: 'AirVenture 2026: Flights over Oshkosh',

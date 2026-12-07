@@ -167,6 +167,8 @@ html, body {
 .info[open] { animation: info-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes info-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .info[open] { animation: none; } }
+.phone-notice { width: min(380px, calc(100% - 2 * var(--gutter))); }
+.phone-notice .info-title { font-size: 21px; }
 .info-title { margin: 0 0 10px; font-size: 24px; font-weight: 700; line-height: 1.2; }
 .info-context { margin: 0 0 16px; font-size: 15px; line-height: 1.55; }
 .info-steps {

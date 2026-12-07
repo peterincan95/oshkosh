@@ -20,6 +20,7 @@ import { createLabels } from './labels.js';
 import { createAircraftPicker } from './aircraftPicker.js';
 import { createAircraftPanel } from './aircraftPanel.js';
 import { createInfo } from './info.js';
+import { showPhoneNotice } from './phoneNotice.js';
 import { createLegend } from './legend.js';
 import { createSearch } from './search.js';
 import { groupOf } from './categories.js';
@@ -52,6 +53,9 @@ function applyUiColors() {
   root.setProperty('--focus', CONFIG.focusColor);
 }
 applyUiColors();
+
+// On a phone: a notice that the app is made for bigger screens, over the loading screen
+const phoneNotice = showPhoneNotice(document.getElementById('phone-notice'));
 
 async function init() {
   const json = (file) => fetch(CONFIG.dataPath + file).then((r) => r.json());
@@ -260,7 +264,7 @@ async function init() {
       if (CONFIG.autoplay) timeline.setPlaying(true);
     },
   });
-  info.open();
+  phoneNotice.closed.then(() => info.open());   // after the phone notice, if there is one
 
   // ---------- Dev editor and console handle (dev server only; not in production builds) ----------
   if (import.meta.env.DEV) {
