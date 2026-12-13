@@ -139,7 +139,11 @@ PY="C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/python.exe"
   `terrain.json`). Barometric altitude is corrected hourly by the median reported altitude of
   arriving aircraft at touchdown; heights are smoothed, kept at least 3 m above the terrain
   mesh (ground points sit on it), and tracks simplified (time-aware Douglas-Peucker, 6 m) to
-  about half the points. Stale positions and single-point spikes are dropped.
+  about half the points. Stale positions and single-point spikes are dropped. Two altitude
+  glitches are fixed by filling in the altitude from the neighbouring points: false "on ground"
+  flags mid-flight (short ground runs with the aircraft well up on both sides, `FLICKER_*`), and
+  altitude encoding errors (runs of up to 10 points that jump 300+ ft above or below both
+  neighbours and back faster than 6,000 ft/min, `JUMP_*`).
   `meta.json` also has an `aircraft` table (`[tail, type, owner, class]`, registry text
   title-cased) that each track's `a` indexes. `class` is the ICAO type description (e.g. `L2J`:
   landplane, two engines, jet) from `data/icao_aircraft_types2.js`, the type table of

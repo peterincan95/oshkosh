@@ -26,7 +26,12 @@ Height: barometric altitude is pressure altitude (29.92 inHg), which is off from
 by the day's weather (here up to ~±250 ft). Each hour's offset is the median barometric
 altitude, above site elevation, of the arrivals' last airborne points at the airshow sites
 (departures' first airborne points are often already climbing, so they're left out); hours without enough of them take the nearest hour's value. Heights are
-then smoothed a little and kept at least MIN_HEIGHT above the terrain mesh. Ground points sit
+then smoothed a little and kept at least MIN_HEIGHT above the terrain mesh.
+
+Two kinds of altitude glitch are fixed first, by filling in the altitude from the neighbours:
+false "on ground" flags mid-flight (short ground runs with the aircraft well up on both sides,
+which would pull the track down to the terrain), and altitude encoding errors (a point or a
+few that jump hundreds or thousands of feet and straight back, faster than any aircraft climbs). Ground points sit
 on the mesh.
 
 Tracks are simplified (time-aware Douglas-Peucker: a point is dropped when the line between
@@ -61,6 +66,15 @@ MAX_SPEED = 350.0    # m/s, spikes faster than this (in and out) are dropped
 ALT_SMOOTH = 5       # samples, centred moving average on height
 MIN_HEIGHT = 3.0     # m above the terrain for airborne points
 MIN_OFFSET_SAMPLES = 8
+# Altitude glitches, fixed before smoothing (their altitude is filled in from the neighbours):
+FLICKER_MAX = 30.0        # s — "on ground" runs shorter than this mid-flight are a false flag…
+FLICKER_AGL = 500 * FT    # …when the points either side are at least this high above the terrain,
+FLICKER_FAST_AGL = 150 * FT   # or at least this high and left / regained faster than FLICKER_RATE
+FLICKER_RATE = 50 * FT    # m/s (3,000 ft/min; a landing descends at 500-1,000)
+JUMP_DEV = 300 * FT       # m — a run this far above or below both neighbours…
+JUMP_RATE = 100 * FT      # m/s — …entered and left faster than this (6,000 ft/min)…
+JUMP_MAX_POINTS = 10      # …and at most this many points
+JUMP_MAX_TIME = 60.0      # s and this long is an altitude encoding error
 
 ROLES = ["arrival", "departure", "local", "pass", "ground"]
 
@@ -204,6 +218,52 @@ def despike(x, z, t):
     return ok
 
 
+def unflicker(g, h, gh, t):
+    """Clear false "on ground" flags mid-flight: ground runs shorter than FLICKER_MAX between
+    airborne points at least FLICKER_AGL above the terrain, or at least FLICKER_FAST_AGL above
+    it and dropping to / climbing from the ground faster than FLICKER_RATE. Their heights become
+    NaN, to be filled in from the neighbours. Changes g and h in place; returns the number of
+    runs."""
+    n = 0
+    edges = np.flatnonzero(np.diff(g.astype(np.int8)))
+    for a in edges[g[edges + 1]] + 1:                  # first point of each ground run
+        b = a
+        while b < len(g) and g[b]:
+            b += 1
+        if a == 0 or b == len(g) or t[b - 1] - t[a] >= FLICKER_MAX:
+            continue
+        up_before, up_after = h[a - 1] - gh[a - 1], h[b] - gh[b]    # NaN compares False
+        fast = (up_before / max(t[a] - t[a - 1], 0.5) > FLICKER_RATE
+                and up_after / max(t[b] - t[b - 1], 0.5) > FLICKER_RATE)
+        if min(up_before, up_after) >= (FLICKER_FAST_AGL if fast else FLICKER_AGL):
+            g[a:b] = False
+            h[a:b] = np.nan
+            n += 1
+    return n
+
+
+def dejump(h, t):
+    """Mask of points in altitude jumps: runs of up to JUMP_MAX_POINTS (and JUMP_MAX_TIME)
+    that sit more than JUMP_DEV above or below both neighbours, entered and left faster than
+    JUMP_RATE. h and t are one flight's airborne points with a height."""
+    bad = np.zeros(len(h), bool)
+    rate = np.abs(np.diff(h)) / np.maximum(np.diff(t), 0.5)        # rate[k]: point k -> k+1
+    for w in range(1, JUMP_MAX_POINTS + 1):
+        m = len(h) - w - 1                                         # runs i..i+w-1, i = 1..m
+        if m < 1:
+            break
+        win = np.lib.stride_tricks.sliding_window_view(h[1:-1], w)[:m]
+        lo, hi = win.min(1), win.max(1)
+        before, after = h[:m], h[w + 1:w + 1 + m]
+        above = lo - np.maximum(before, after) > JUMP_DEV
+        below = np.minimum(before, after) - hi > JUMP_DEV
+        fast = (rate[:m] > JUMP_RATE) & (rate[w:w + m] > JUMP_RATE)
+        short = t[w:w + m] - t[1:1 + m] <= JUMP_MAX_TIME
+        for i in np.flatnonzero((above | below) & fast & short) + 1:
+            bad[i:i + w] = True
+    return bad
+
+
 def smooth(a, w):
     if len(a) < w:
         return a
@@ -254,13 +314,22 @@ def main():
     role_idx = {r: i for i, r in enumerate(ROLES)}
 
     tracks, chunks = [], []
-    for s, en in zip(starts, ends):
+    n_flicker = n_jump = 0
+    for k, (s, en) in enumerate(zip(starts, ends)):
+        if k % 5000 == 0:
+            print(f"  flight {k:,}/{len(starts):,}", flush=True)
         x, z, t = x_all[s:en], z_all[s:en], t_all[s:en]
         h, g, gh = h_all[s:en].copy(), ground[s:en], ground_all[s:en]
         ok = despike(x, z, t)
         x, z, t, h, g, gh = x[ok], z[ok], t[ok], h[ok], g[ok], gh[ok]
         if len(t) < 2:
             continue
+        g = g.copy()
+        n_flicker += unflicker(g, h, gh, t)
+        air = np.flatnonzero(~g & ~np.isnan(h))
+        jump = dejump(h[air], t[air])
+        h[air[jump]] = np.nan
+        n_jump += int(jump.sum())
         air = ~g
         if air.any():
             ha = h[air]
@@ -276,6 +345,7 @@ def main():
         tracks.append({"tStart": float(t[0]), "tEnd": float(t[-1]),
                        "role": role_idx[cols["flight_role"][s]], "id": fid[s], "pts": pts})
 
+    print(f"altitude glitches fixed: {n_flicker:,} false ground flags, {n_jump:,} points in jumps")
     tracks.sort(key=lambda tr: tr["tStart"])
     meta_tracks, offset = [], 0
     for tr in tracks:
